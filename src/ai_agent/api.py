@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ipaddress
+import json
 import logging
 import os
 import socket
@@ -98,19 +99,25 @@ def _safe_public_url(url: str) -> str:
 
 
 def _fetch_json_frame(url: str) -> pd.DataFrame:
-    response = requests.get(_safe_public_url(url), timeout=20, allow_redirects=False)
-    response.raise_for_status()
-    declared_size = int(response.headers.get("content-length", "0"))
-    if declared_size > MAX_API_RESPONSE_BYTES:
-        raise ValueError("API response exceeds the allowed size.")
-    chunks: list[bytes] = []
-    received = 0
-    for chunk in response.iter_content(chunk_size=64 * 1024):
-        received += len(chunk)
-        if received > MAX_API_RESPONSE_BYTES:
+    # Streaming is essential: without it Requests downloads the entire response
+    # before we can enforce the byte ceiling.
+    with requests.get(
+        _safe_public_url(url), timeout=20, allow_redirects=False, stream=True
+    ) as response:
+        if 300 <= response.status_code < 400:
+            raise ValueError("API redirects are not allowed.")
+        response.raise_for_status()
+        declared_size = int(response.headers.get("content-length") or "0")
+        if declared_size > MAX_API_RESPONSE_BYTES:
             raise ValueError("API response exceeds the allowed size.")
-        chunks.append(chunk)
-    payload = requests.models.complexjson.loads(b"".join(chunks))
+        chunks: list[bytes] = []
+        received = 0
+        for chunk in response.iter_content(chunk_size=64 * 1024):
+            received += len(chunk)
+            if received > MAX_API_RESPONSE_BYTES:
+                raise ValueError("API response exceeds the allowed size.")
+            chunks.append(chunk)
+    payload = json.loads(b"".join(chunks))
     records = payload.get("results", payload) if isinstance(payload, dict) else payload
     return pd.json_normalize(records if isinstance(records, list) else [records])
 
@@ -144,16 +151,16 @@ async def upload_dataset(file: Annotated[UploadFile, File(...)]) -> dict[str, ob
     suffix = Path(file.filename or "").suffix.lower()
     if suffix not in SUPPORTED_SUFFIXES:
         raise HTTPException(status_code=400, detail="Upload a CSV, JSON, or Parquet file.")
-    with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as temporary:
-        source = Path(temporary.name)
-        size = 0
-        while chunk := await file.read(64 * 1024):
-            size += len(chunk)
-            if size > MAX_UPLOAD_BYTES:
-                source.unlink(missing_ok=True)
-                raise HTTPException(status_code=413, detail=f"Dataset must be {MAX_UPLOAD_MB} MB or smaller.")
-            temporary.write(chunk)
+    source: Path | None = None
     try:
+        with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as temporary:
+            source = Path(temporary.name)
+            size = 0
+            while chunk := await file.read(64 * 1024):
+                size += len(chunk)
+                if size > MAX_UPLOAD_BYTES:
+                    raise HTTPException(status_code=413, detail=f"Dataset must be {MAX_UPLOAD_MB} MB or smaller.")
+                temporary.write(chunk)
         dataset_id, frame = store.create_from_file(source, file.filename or "dataset")
         dataset_profile = workflow_agent.profile_dataset(frame)
         store.save_profile(dataset_id, dataset_profile)
@@ -162,7 +169,9 @@ async def upload_dataset(file: Annotated[UploadFile, File(...)]) -> dict[str, ob
         logger.info("Dataset upload rejected: %s", type(error).__name__)
         raise HTTPException(status_code=400, detail="The file could not be read as a supported dataset.") from error
     finally:
-        source.unlink(missing_ok=True)
+        # The file handle must be closed before unlinking (especially on Windows).
+        if source is not None:
+            source.unlink(missing_ok=True)
 
 
 @app.post("/api/datasets/import-api")

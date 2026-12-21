@@ -1,5 +1,11 @@
 """AI Agent: safe ETL utilities and natural-language PostgreSQL analysis."""
 
-from ai_agent.cli import main
+
+def main() -> None:
+    """Load the CLI only when called, not when importing service modules."""
+    from ai_agent.cli import main as cli_main
+
+    cli_main()
+
 
 __all__ = ["main"]

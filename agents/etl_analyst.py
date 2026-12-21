@@ -1,5 +1,6 @@
 import os
 import sys
+from functools import cache
 
 
 # ============================================================
@@ -322,9 +323,10 @@ tools = [
 # ============================================================
 
 # Medium is sufficient for tool selection and saves quota.
-agent_llm = pick_llm("medium")
-
-llm_bind = agent_llm.bind_tools(tools)
+@cache
+def _get_llm_with_tools():
+    """Initialize the legacy ETL model only when the graph is invoked."""
+    return pick_llm("medium").bind_tools(tools)
 
 
 # ============================================================
@@ -392,7 +394,7 @@ provide a concise final response to the user.
         + messages
     )
 
-    response = llm_bind.invoke(
+    response = _get_llm_with_tools().invoke(
         model_messages
     )
 

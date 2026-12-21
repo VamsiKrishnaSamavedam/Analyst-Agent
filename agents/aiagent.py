@@ -1,6 +1,7 @@
 # ruff: noqa: I001
 import os
 import sys
+from functools import cache
 
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 
@@ -13,9 +14,10 @@ from models.schema import AIAgentSchema, RouterSchema
 from utils.llm_pick import pick_llm
 
 
-llm = pick_llm("medium")
-
-llm_router = llm.with_structured_output(RouterSchema)
+@cache
+def _get_llm_router():
+    """Initialize the legacy router only for AI requests."""
+    return pick_llm("medium").with_structured_output(RouterSchema)
 
 
 # ---------------------------- AI AGENT GRAPH ---------------------------- #
@@ -25,7 +27,7 @@ def router_node(state:AIAgentSchema):
 
     message = state.messages[-1].content
 
-    route_response_dict = llm_router.invoke(message).model_dump()
+    route_response_dict = _get_llm_router().invoke(message).model_dump()
 
     route_response = route_response_dict['answer']
 
