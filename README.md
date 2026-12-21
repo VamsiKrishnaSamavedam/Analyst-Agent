@@ -122,6 +122,17 @@ uv run --locked uvicorn ai_agent.api:app --host 127.0.0.1 --reload
 
 Open [http://127.0.0.1:8000](http://127.0.0.1:8000). Start with CSV or JSON. Parquet operations require a pandas-compatible Parquet engine such as PyArrow; to try this without changing the lockfile, use `uv run --with pyarrow uvicorn ai_agent.api:app --host 127.0.0.1`.
 
+### Run with Docker
+
+You can also build and run the local application in Docker without AI or database credentials:
+
+```sh
+docker build -t analyst-agent:local .
+docker run --rm -p 127.0.0.1:8000:8000 analyst-agent:local
+```
+
+Open http://127.0.0.1:8000. This standalone example uses ephemeral container storage. To persist runtime datasets via Compose, first create a local `.env` from `.env.example`, configure only needed values, ensure `data/runtime/` is writable by the container user, and run `docker compose up --build`. The published port is bound to loopback; review security and data-handling requirements before any non-local deployment.
+
 ### Test the workflow
 
 Upload a file from `data/test-data/`. `messy_retail_orders.csv` intentionally contains duplicates, inconsistent text, missing values, zeros, and negative values to exercise the review workflow.
@@ -219,7 +230,7 @@ uv run pytest -q
 uv run ruff check src tests
 ```
 
-The test suite includes deterministic data-quality, SQL, storage, ETL, and API boundary regression checks. CI runs tests and lint on Linux and Windows without external API credentials; check the [Actions tab](https://github.com/VamsiKrishnaSamavedam/Analyst-Agent/actions) for the current result.
+The test suite includes deterministic data-quality, SQL, storage, ETL, and API boundary regression checks. CI runs tests and lint on Linux and Windows, plus a container build, health check, CSV upload, and SQL analysis smoke test without external API credentials; check the [Actions tab](https://github.com/VamsiKrishnaSamavedam/Analyst-Agent/actions) for the current result.
 
 ## Repository layout
 

@@ -48,3 +48,35 @@ jobs:
         run: uv run --locked pytest -q
       - name: Lint
         run: uv run --locked ruff check src tests
+
+  docker-smoke:
+    name: Docker build and smoke test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build image
+        run: docker build --tag analyst-agent:ci .
+      - name: Start local container
+        run: docker run --detach --name analyst-agent-smoke --publish 127.0.0.1:8000:8000 analyst-agent:ci
+      - name: Verify health and CSV analysis without API credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --retry 30 --retry-all-errors --retry-connrefused --retry-delay 2 --max-time 5 http://127.0.0.1:8000/health > health.json
+          python -c 'import json; d=json.load(open("health.json")); assert d["status"] == "ok", d; print("Application is healthy")'
+          curl --fail --silent --show-error http://127.0.0.1:8000/ --output /dev/null
+          printf 'region,sales\neast,10\nwest,20\n' > smoke.csv
+          curl --fail --silent --show-error -F file=@smoke.csv http://127.0.0.1:8000/api/datasets/upload > upload.json
+          dataset_id=$(python -c 'import json; d=json.load(open("upload.json")); assert d["profile"]["rows"] == 2, d; print(d["dataset_id"])')
+          curl --fail --silent --show-error -H 'Content-Type: application/json' -d '{"sql":"SELECT SUM(sales) AS total FROM dataset"}' "http://127.0.0.1:8000/api/datasets/$dataset_id/analyze" > analysis.json
+          python -c 'import json; d=json.load(open("analysis.json")); assert d["columns"] == ["total"] and d["rows"] == [[30]], d; print("CSV profiling and SQL analysis passed")'
+      - name: Show container logs
+        if: always()
+        run: docker logs analyst-agent-smoke || true
+      - name: Stop smoke container
+        if: always()
+        run: docker rm --force analyst-agent-smoke || true
