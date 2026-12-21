@@ -102,22 +102,25 @@ Set `LLM_THINKING_LEVEL` to `low`, `medium`, or `high`; the example configuratio
 
 ## Quick start
 
-### Configure
+### Prerequisites and local setup
 
-```powershell
-uv sync --group dev
-Copy-Item .env.example .env
+Install Git, Python 3.12 or 3.13, and [uv](https://docs.astral.sh/uv/getting-started/installation/). Clone the project and work from the repository root:
+
+```sh
+git clone https://github.com/VamsiKrishnaSamavedam/Analyst-Agent.git
+cd Analyst-Agent
+uv sync --locked --group dev
 ```
 
-Set `GEMINI_API_KEY` in `.env` to enable AI suggestions, dataset orientation, and natural-language SQL. Profiling and direct local SQL are still useful without an API key.
+For optional AI or database features, copy `.env.example` to `.env` (`Copy-Item .env.example .env` in PowerShell or `cp .env.example .env` in Bash) and replace only the credentials you need. Set `GEMINI_API_KEY` to your own key to enable AI suggestions, orientation, and natural-language SQL. **File profiling and explicit local SQL work without a model API key or database.** Never commit the `.env` file.
 
 ### Run
 
 ```powershell
-uv run uvicorn ai_agent.api:app --reload
+uv run --locked uvicorn ai_agent.api:app --host 127.0.0.1 --reload
 ```
 
-Open [http://127.0.0.1:8000](http://127.0.0.1:8000).
+Open [http://127.0.0.1:8000](http://127.0.0.1:8000). Start with CSV or JSON. Parquet operations require a pandas-compatible Parquet engine such as PyArrow; to try this without changing the lockfile, use `uv run --with pyarrow uvicorn ai_agent.api:app --host 127.0.0.1`.
 
 ### Test the workflow
 
@@ -216,7 +219,7 @@ uv run pytest -q
 uv run ruff check src tests
 ```
 
-**Current verification:** 26 automated tests passed.
+The test suite includes deterministic data-quality, SQL, storage, ETL, and API boundary regression checks. CI runs tests and lint on Linux and Windows without external API credentials; check the [Actions tab](https://github.com/VamsiKrishnaSamavedam/Analyst-Agent/actions) for the current result.
 
 ## Repository layout
 
@@ -237,6 +240,12 @@ feed_db.py              Local PostgreSQL schema/data bootstrap
 - AI recommendations depend on the configured model and schema/profile quality; deterministic checks are the source of truth for counts and missingness.
 - Mapping and reconciliation intentionally stop before business-table mutation; a human-approved loader is the next safe ETL enhancement.
 - The current application is suited to local/single-user portfolio use. Multi-user production needs durable job queues, identity/roles, audit logging, observability, and managed object storage.
+
+## Contributing and license
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for development and pull request guidance, [SECURITY.md](SECURITY.md) for responsible reporting, and [CHANGELOG.md](CHANGELOG.md) for changes. Analyst Agent is released under the [MIT License](LICENSE).
+
+The project is early-stage and intended for local, reviewable analysis; please use synthetic or authorized sample data in issues and contributions.
 
 ## Author
 
